@@ -252,7 +252,7 @@ export const generateSchemasWithSpec = async (request: GenerateRequestWithSpec):
         dedent`
           /* Generated on ${new Date().toISOString()} from ${document.info.title} version ${document.info.version} */
           
-          import { pipe, Option, Schema as S } from 'effect';
+          import { pipe, Option, Effect, Schema as S } from 'effect';
           
           ${bundle.replace(/(^|\n)(\s*)import [^;]+;(?! \/\/ <runtime>)/g, '')}
         `,

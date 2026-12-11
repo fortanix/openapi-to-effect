@@ -192,7 +192,7 @@ export const generateModuleWithSpec = (
         codeExports += '\n\n' + dedent`
           ${schemaExportComment ? `${schemaExportComment}\n` : ''}${
             typeof definitionSpec.typeDeclaration === 'string'
-              //? `export const ${id(targetSchemaId)}: S.Schema<${id(targetSchemaId)}> = ` // Replaced with suspend annotations
+              //? `export const ${id(targetSchemaId)}: S.Codec<${id(targetSchemaId)}> = ` // Replaced with suspend annotations
               ? `export const ${id(targetSchemaId)} = `
               : `export const ${id(targetSchemaId)} = `
           }${
@@ -244,8 +244,8 @@ export const generateModuleWithSpec = (
         const typeAnnotation = typeof definitionSpec.typeDeclaration === 'string'
           ? (
             typeof definitionSpec.typeDeclarationEncoded === 'string'
-              ? `: S.Schema<_${id(targetSchemaId)}, _${id(targetSchemaId)}Encoded>`
-              : `: S.Schema<_${id(targetSchemaId)}>`
+              ? `: S.Codec<_${id(targetSchemaId)}, _${id(targetSchemaId)}Encoded>`
+              : `: S.Codec<_${id(targetSchemaId)}>`
           )
           : '';
         */
@@ -256,7 +256,7 @@ export const generateModuleWithSpec = (
             //definitionSpec.lazy ? `S.suspend(() => ${code})` : code // Replaced with suspend annotations
             code
           }
-            .annotations({ identifier: ${JSON.stringify(targetSchemaId)} })
+            .annotate({ identifier: ${JSON.stringify(targetSchemaId)} })
         `.trim();
         
         // See: https://github.com/Effect-TS/effect/tree/main/packages/schema#understanding-opaque-names
@@ -266,12 +266,12 @@ export const generateModuleWithSpec = (
           codeExports += dedent`
             const _${id(targetSchemaId)}${typeAnnotation} = ${schemaCode}; ${commentsGenerated.commentInline}
             export interface ${id(targetSchemaId)} extends S.Schema.Type<typeof _${id(targetSchemaId)}> {}
-            export interface ${id(targetSchemaId)}Encoded extends S.Schema.Encoded<typeof _${id(targetSchemaId)}> {}
-            export const ${id(targetSchemaId)}: S.Schema<${id(targetSchemaId)}, ${id(targetSchemaId)}Encoded> = _${id(targetSchemaId)};
+            export interface ${id(targetSchemaId)}Encoded extends S.Codec.Encoded<typeof _${id(targetSchemaId)}> {}
+            export const ${id(targetSchemaId)}: S.Codec<${id(targetSchemaId)}, ${id(targetSchemaId)}Encoded> = _${id(targetSchemaId)};
           `.trim();
           /* To generate the runtime encoded schema:
-            export const ${id(targetSchemaId)}Encoded: S.Schema<${id(targetSchemaId)}Encoded, ${id(targetSchemaId)}Encoded> =
-              S.encodedSchema(_${id(targetSchemaId)});
+            export const ${id(targetSchemaId)}Encoded: S.Codec<${id(targetSchemaId)}Encoded, ${id(targetSchemaId)}Encoded> =
+              S.toEncoded(_${id(targetSchemaId)});
           */
         } else if (shouldGenerateOpaqueClass) {
           // Experimental: generate a top level Struct as a class (for better opaque types)
@@ -284,10 +284,10 @@ export const generateModuleWithSpec = (
           codeExports += dedent`
             export const ${id(targetSchemaId)}${typeAnnotation} = ${schemaCode}; ${commentsGenerated.commentInline}
             export type ${id(targetSchemaId)} = S.Schema.Type<typeof ${id(targetSchemaId)}>;
-            export type ${id(targetSchemaId)}Encoded = S.Schema.Encoded<typeof ${id(targetSchemaId)}>;
+            export type ${id(targetSchemaId)}Encoded = S.Codec.Encoded<typeof ${id(targetSchemaId)}>;
           `.trim();
           /* To generate the runtime encoded schema:
-            export const ${id(targetSchemaId)}Encoded = S.encodedSchema(${id(targetSchemaId)});
+            export const ${id(targetSchemaId)}Encoded = S.toEncoded(${id(targetSchemaId)});
           */
         }
         break;
@@ -341,7 +341,7 @@ export const generateModuleWithSpec = (
   //   /* Generated on ${new Date().toISOString()} from ${apiName} version ${apiVersion} */
   // Currently leaving this out because it means even simple changes cause a git diff upon regeneration.
   return dedent`
-    import { pipe, Option, Schema as S } from 'effect';
+    import { pipe, Option, Effect, Schema as S } from 'effect';
     
     ${codeImports}
     

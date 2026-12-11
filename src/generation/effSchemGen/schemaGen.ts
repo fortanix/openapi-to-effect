@@ -45,16 +45,16 @@ export const generateForStringSchema = (ctx: Context, schema: OpenApi.NonArraySc
       if (!schema.enum.every(value => typeof value === 'string' || typeof value === 'number')) {
         throw new TypeError(`Unknown enum value, expected string array: ${JSON.stringify(schema.enum)}`);
       }
-      return dedent`S.Literal(
+      return dedent`S.Literals([
         ${schema.enum.map((value: string | number) => JSON.stringify(String(value)) + ',').join('\n')}
-      )`;
+      ])`;
     }
-    
+
     let baseSchema = `S.String`;
     switch (schema.format) {
-      case 'uuid': baseSchema = `S.UUID`; break;
+      case 'uuid': baseSchema = `S.String.check(S.isUUID())`; break;
       //case 'date': baseSchema = `S.Date`; // FIXME: validate lack of time component
-      case 'date-time': baseSchema = `S.Date`; break;
+      case 'date-time': baseSchema = `S.DateFromString`; break;
       // FIXME: using `S.Base64` will result in `Uint8Array` rather than strings, which will break some downstream
       // consumers.
       //case 'byte': baseSchema = `S.Base64`; break;
@@ -63,14 +63,14 @@ export const generateForStringSchema = (ctx: Context, schema: OpenApi.NonArraySc
     let pipe: Array<string> = [baseSchema];
     
     // Note: no built-in validator for emails, see https://github.com/effect-ts/effect/tree/main/packages/schema#email
-    if (schema.format === 'email') { pipe.push(`S.pattern(/.+@.+/)`); }
+    if (schema.format === 'email') { pipe.push(`S.check(S.isPattern(/.+@.+/))`); }
     
     if (typeof schema.pattern === 'string') {
-      pipe.push(`S.pattern(new RegExp(${JSON.stringify(schema.pattern)}))`);
+      pipe.push(`S.check(S.isPattern(new RegExp(${JSON.stringify(schema.pattern)})))`);
     }
     
-    if (typeof schema.minLength === 'number') { pipe.push(`S.minLength(${schema.minLength})`); }
-    if (typeof schema.maxLength === 'number') { pipe.push(`S.maxLength(${schema.maxLength})`); }
+    if (typeof schema.minLength === 'number') { pipe.push(`S.check(S.isMinLength(${schema.minLength}))`); }
+    if (typeof schema.maxLength === 'number') { pipe.push(`S.check(S.isMaxLength(${schema.maxLength}))`); }
     
     // Run hook
     const hookResult = ctx.hooks.generateStringType?.(schema) ?? null;
@@ -100,19 +100,19 @@ export const generateForNumberSchema = (
       if (!schema.enum.every(value => typeof value === 'number')) {
         throw new TypeError(`Unknown enum value, expected number array: ${JSON.stringify(schema.enum)}`);
       }
-      return dedent`S.Literal(
+      return dedent`S.Literals([
         ${schema.enum.map((value: number) => JSON.stringify(value) + ',').join('\n')}
-      )`;
+      ])`;
     }
     
     let baseSchema = `S.Number`;
     switch (schema.format) {
       //case 'date': baseSchema = `S.Date`; break; // FIXME: validate lack of time component
-      case 'date-time': baseSchema = `S.DateFromNumber.pipe(S.validDate())`; break;
+      case 'date-time': baseSchema = `S.DateFromMillis`; break;
     }
     
     let pipe: Array<string> = [baseSchema];
-    if (schema.type === 'integer') { pipe.push(`S.int()`); }
+    if (schema.type === 'integer') { pipe.push(`S.check(S.isInt())`); }
     
     // Run hook
     const hookResult = ctx.hooks.generateNumberType?.(schema) ?? null;
@@ -121,10 +121,10 @@ export const generateForNumberSchema = (
       pipe = [hookResult.code];
     }
     
-    if (typeof schema.minimum === 'number') { pipe.push(`S.greaterThanOrEqualTo(${schema.minimum})`); }
-    if (typeof schema.maximum === 'number') { pipe.push(`S.lessThanOrEqualTo(${schema.maximum})`); }
-    if (typeof schema.exclusiveMinimum === 'number') { pipe.push(`S.greaterThan(${schema.exclusiveMinimum})`); }
-    if (typeof schema.exclusiveMaximum === 'number') { pipe.push(`S.lessThan(${schema.exclusiveMaximum})`); }
+    if (typeof schema.minimum === 'number') { pipe.push(`S.check(S.isGreaterThanOrEqualTo(${schema.minimum}))`); }
+    if (typeof schema.maximum === 'number') { pipe.push(`S.check(S.isLessThanOrEqualTo(${schema.maximum}))`); }
+    if (typeof schema.exclusiveMinimum === 'number') { pipe.push(`S.check(S.isGreaterThan(${schema.exclusiveMinimum}))`); }
+    if (typeof schema.exclusiveMaximum === 'number') { pipe.push(`S.check(S.isLessThan(${schema.exclusiveMaximum}))`); }
     //if (schema.nullable) { pipe.push(`S.NullOr`); }
     
     return GenResultUtil.generatePipe(pipe);
@@ -180,22 +180,16 @@ export const generateFieldsForObjectSchema = (ctx: Context, schema: OpenApi.NonA
       type OptionalParams = { exact?: boolean, default?: string };
       const optionalParams: OptionalParams = {};
       const printOptional = (code: string, optionalParams: OptionalParams): string => {
-        if (Object.keys(optionalParams).length === 0) { return `S.optional(${code})`; }
-        const paramsFormatted = dedent`{
-          ${Object.hasOwn(optionalParams, 'exact') ? `exact: ${optionalParams.exact},` : ''}
-          ${Object.hasOwn(optionalParams, 'default') ? `default: ${optionalParams.default}` : ''}
-        }`;
-        return `S.optionalWith(${code}, ${paramsFormatted})`;
+        if (typeof optionalParams.default !== 'undefined') {
+          const defaultSchema = optionalParams.exact ? 'withDecodingDefaultTypeKey' : 'withDecodingDefaultType';
+          return `pipe(${code}, S.${defaultSchema}(Effect.sync(() => (${optionalParams.default}))))`;
+        }
+        return optionalParams.exact ? `S.optionalKey(${code})` : `S.optional(${code})`;
       };
       
       const hasDefault = 'default' in propSchema && typeof propSchema.default !== 'undefined';
       if (hasDefault) {
-        if (typeof propSchema.default === 'object' && propSchema.default !== null) {
-          // Add parens for object literals when used as arrow function return value
-          optionalParams.default = `() => (${JSON.stringify(propSchema.default)})`;
-        } else {
-          optionalParams.default = `() => ${JSON.stringify(propSchema.default)}`;
-        }
+        optionalParams.default = JSON.stringify(propSchema.default);
       }
       
       if (ctx.hooks.optionalFieldRepresentation === 'nullish') {
@@ -236,14 +230,14 @@ export const generateForObjectSchema = (ctx: Context, schema: OpenApi.NonArraySc
       if (typeof additionalPropSchema === 'undefined') {
         code = `S.Struct({})`;
       } else if (additionalPropSchema === true) {
-        code = `S.Record({ key: S.String, value: S.Unknown })`;
+        code = `S.Record(S.String, S.Unknown)`;
       } else if (additionalPropSchema === false) {
-        code = `S.Record({ key: S.Never, value: S.Never })`;
+        code = `S.Record(S.Never, S.Never)`;
       } else {
         const additionalPropsResult = generateForSchema(ctx, additionalPropSchema);
         refs = GenResultUtil.combineRefs(refs, additionalPropsResult.refs);
         // TODO: also include the `comments` from `additionalPropsResult`?
-        code = `S.Record({ key: S.String, value: ${additionalPropsResult.code} })`;
+        code = `S.Record(S.String, ${additionalPropsResult.code})`;
       }
     } else {
       let indexSignature = '';
@@ -288,8 +282,8 @@ export const generateForArraySchema = (ctx: Context, schema: OpenApi.ArraySchema
   
   const code = ((): string => {
     let code = `S.Array(${itemResult.code})`;
-    if (typeof schema.minLength === 'number') { code = `${code}.min(${schema.minLength})`; }
-    if (typeof schema.maxLength === 'number') { code = `${code}.max(${schema.maxLength})`; }
+    if (typeof schema.minLength === 'number') { code = `${code}.check(S.isMinLength(${schema.minLength}))`; }
+    if (typeof schema.maxLength === 'number') { code = `${code}.check(S.isMaxLength(${schema.maxLength}))`; }
     //if (schema.nullable) { code = `S.NullOr(${code})`; }
     return code;
   })();
@@ -309,7 +303,7 @@ export const generateForReferenceObject = (ctx: Context, schema: OpenApi.Referen
   // If the referenced schema ID is topologically after the current one, wrap it in `S.suspend` for lazy eval
   const shouldSuspend = !ctx.isSchemaIdBefore(schemaId);
   const code = shouldSuspend
-    ? `S.suspend((): S.Schema<_${id(schemaId)}, _${id(schemaId)}Encoded> => ${id(schemaId)})`
+    ? `S.suspend((): S.Codec<_${id(schemaId)}, _${id(schemaId)}Encoded> => ${id(schemaId)})`
     : id(schemaId);
   
   return { code, refs: [`./${schemaId}.ts`], comments: GenResultUtil.initComments() };
@@ -332,30 +326,71 @@ export const generateForSchema = (ctx: Context, schema: OpenApiSchema): GenResul
         if (schemasHead && schema.allOf.length === 1) { // If only one schema, simply generate that schema
           return generateForSchema(ctx, schemasHead);
         }
-        
-        // `allOf` supports any type, but Effect Schema does not currently support generic intersections. Thus,
-        // currently we only support `allOf` if it consists only of object schemas.
-        // Idea: merge `allOf` schema first, e.g. using https://github.com/mokkabonna/json-schema-merge-allof
-        const areAllObjects: boolean = schema.allOf.reduce(
-          (acc, schema) => {
-            if ('$ref' in schema) {
-              return acc && isObjectSchema(ctx.schemas, schema.$ref);
-            }
-            
-            const isObject = isNonArraySchemaType(schema) && schema.type === 'object';
-            return acc && isObject;
-          },
-          true,
-        );
-        
-        /*
-        if (!areAllObjects) {
-          throw new Error(dedent`
-            Found \`allOf\` with a non-object schema. Currently only object schemas or unions of object schemas are
-            supported.
-          `);
+
+        const schemaOptions = schema.allOf.map((part) => {
+          let resolvedPart = part;
+          const visited = new Set<string>();
+          while ('$ref' in resolvedPart && !visited.has(resolvedPart.$ref)) {
+            visited.add(resolvedPart.$ref);
+            const referencedPart = ctx.schemas[schemaIdFromRef(resolvedPart.$ref)];
+            if (typeof referencedPart === 'undefined') { break; }
+            resolvedPart = referencedPart;
+          }
+
+          if ('oneOf' in resolvedPart && typeof resolvedPart.oneOf !== 'undefined') {
+            return { options: resolvedPart.oneOf, isUnion: true };
+          }
+          if ('anyOf' in resolvedPart && typeof resolvedPart.anyOf !== 'undefined') {
+            return { options: resolvedPart.anyOf, isUnion: true };
+          }
+          return { options: [part], isUnion: false };
+        });
+
+        if (schemaOptions.some(({ isUnion }) => isUnion)) {
+          let combinations: Array<Array<OpenApiSchema>> = [[]];
+          for (const { options } of schemaOptions) {
+            combinations = combinations.flatMap((combination) =>
+              options.map((option) => [...combination, option]),
+            );
+          }
+          if (combinations.length === 0) {
+            throw new TypeError(`allOf union must have at least one schema`);
+          }
+
+          const results = combinations.map((combination) =>
+            generateForSchema(ctx, { allOf: combination }),
+          );
+          let code: string;
+          if (results.length === 1) {
+            const result = results[0];
+            if (!result) { throw new Error('Expected one generated allOf schema'); }
+            code = result.code;
+          } else {
+            code = dedent`
+                S.Union([
+                  ${results.map(({ code }) => `${code},`).join('\n')}
+                ])
+              `;
+          }
+          return {
+            code,
+            refs: GenResultUtil.combineRefs(results.flatMap(({ refs }) => refs)),
+            comments: GenResultUtil.commentsFromSchemaObject(schema),
+          };
         }
-        */
+        
+        // Effect Schema does not support generic intersections, so non-union `allOf` schemas must be objects.
+        const areAllObjects: boolean = schema.allOf.every((schema) => {
+          if ('$ref' in schema) {
+            return isObjectSchema(ctx.schemas, schema.$ref);
+          }
+
+          return isNonArraySchemaType(schema) && schema.type === 'object';
+        });
+
+        if (!areAllObjects) {
+          throw new Error('allOf currently only supports object schemas or unions of object schemas');
+        }
         
         const schemas: Array<OpenApiSchema> = schema.allOf
           // Filter out empty schemas
@@ -372,63 +407,39 @@ export const generateForSchema = (ctx: Context, schema: OpenApiSchema): GenResul
           });
         
         if (typeof schemasHead === 'undefined') {
-          // XXX this only works for object schemas, as in `S.extend()`, would not work if we support generic `allOf`
+          // An empty `allOf` maps to an empty object because generic intersections are unsupported.
           return generateForObjectSchema(ctx, { type: 'object' }); // Empty `allOf`
         } else if (schemas.length === 1) {
           // Trivial case: only one schema
           return generateForSchema(ctx, schemasHead);
         } else {
-          let code = '';
-          let schemasResults: Array<GenResult>;
-          if (areAllObjects) {
-            // Experimental: using `...MySchema.fields` to combine struct schemas.
-            // Note: doesn't work if `MySchema` is a union of structs
-            
-            schemasResults = schemas.map(schema => {
-              const genResult = generateForSchema(ctx, schema);
-              if ('$ref' in schema) {
-                genResult.code = `...${genResult.code}.fields,`;
-              } else if (isNonArraySchemaType(schema)) {
-                genResult.code = generateFieldsForObjectSchema(ctx, schema).code;
+          // Experimental: using `...MySchema.fields` to combine struct schemas.
+          // Note: this only works when referenced schemas are structs, not unions.
+          const schemasResults = schemas.map(schema => {
+            const genResult = generateForSchema(ctx, schema);
+            if ('$ref' in schema) {
+              genResult.code = `...${genResult.code}.fields,`;
+            } else if (isNonArraySchemaType(schema)) {
+              genResult.code = generateFieldsForObjectSchema(ctx, schema).code;
+            }
+            return genResult;
+          });
+
+          const code = dedent`
+            S.Struct({
+              ${schemasResults
+                .map(({ code, comments }) => {
+                  const commentsGenerated = GenResultUtil.commentsToCode(comments);
+                  return dedent`
+                    ${commentsGenerated.commentBlock}
+                    ${commentsGenerated.commentInline}
+                    ${code}
+                  `.trim();
+                })
+                .join('\n')
               }
-              return genResult;
-            });
-            
-            code = dedent`
-              S.Struct({
-                ${schemasResults
-                  .map(({ code, comments }, index) => {
-                    const commentsGenerated = GenResultUtil.commentsToCode(comments);
-                    return dedent`
-                      ${commentsGenerated.commentBlock}
-                      ${commentsGenerated.commentInline}
-                      ${code}
-                    `.trim();
-                  })
-                  .join('\n')
-                }
-              })
-            `;
-          } else {
-            schemasResults = schemas.map(schema => generateForSchema(ctx, schema));
-            
-            // Note: `extend` doesn't quite cover the semantics of `allOf`, since it only accepts objects and
-            // assumes distinct types. However, Effect Schema has no generic built-in mechanism for this.
-            code = dedent`
-              pipe(
-                ${schemasResults
-                  .map(({ code, comments }, index) => {
-                    const commentsGenerated = GenResultUtil.commentsToCode(comments);
-                    return dedent`
-                      ${commentsGenerated.commentBlock}
-                      ${index > 0 ? `S.extend(${code})` : code}, ${commentsGenerated.commentInline}
-                    `.trim();
-                  })
-                  .join('\n')
-                }
-              )
-            `;
-          }
+            })
+          `;
           
           return {
             code,
@@ -449,7 +460,7 @@ export const generateForSchema = (ctx: Context, schema: OpenApiSchema): GenResul
           // Note: `union` doesn't quite cover the semantics of `oneOf`, since `oneOf` must guarantee that exactly
           // one schema matches. However, Effect Schema has no easy built-in mechanism for this.
           const code = dedent`
-            S.Union(
+            S.Union([
               ${schemasResults
                 .map(({ code, comments }) => {
                   const commentsGenerated = GenResultUtil.commentsToCode(comments);
@@ -460,7 +471,7 @@ export const generateForSchema = (ctx: Context, schema: OpenApiSchema): GenResul
                 })
                 .join('\n')
               }
-            )
+            ])
           `;
           return {
             code,
@@ -479,7 +490,7 @@ export const generateForSchema = (ctx: Context, schema: OpenApiSchema): GenResul
         } else {
           const schemasResults: Array<GenResult> = schemas.map(schema => generateForSchema(ctx, schema));
           const code = dedent`
-            S.Union(
+            S.Union([
               ${schemasResults
                 .map(({ code, comments }) => {
                   const commentsGenerated = GenResultUtil.commentsToCode(comments);
@@ -490,7 +501,7 @@ export const generateForSchema = (ctx: Context, schema: OpenApiSchema): GenResul
                 })
                 .join('\n')
               }
-            )
+            ])
           `;
           return {
             code,
