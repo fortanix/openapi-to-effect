@@ -3,6 +3,8 @@
   
   // Ref: https://github.com/tsconfig/bases/blob/main/bases/node20.json
   "compilerOptions": {
+    "rootDir": ".",
+    "types": ["node"],
     // Emission
     "noEmit": true, // Do not emit by default (only type check)
     //"emitDeclarationOnly": true,

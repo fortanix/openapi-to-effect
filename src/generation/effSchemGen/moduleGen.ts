@@ -39,7 +39,7 @@ export const generateModule = (schemaId: string, schema: OpenApiSchema): string 
       return 0;
     });
   return dedent`
-    import { pipe, Option, Schema as S } from 'effect';
+    import { pipe, Option, Effect, Schema as S } from 'effect';
     
     ${refsSorted.map(ref => {
       const refId = schemaIdForRef(ref);
@@ -50,7 +50,7 @@ export const generateModule = (schemaId: string, schema: OpenApiSchema): string 
     ${commentsGenerated.commentBlock}
     export const ${id(schemaId)} = ${code}; ${commentsGenerated.commentInline}
     export type ${id(schemaId)} = S.Schema.Type<typeof ${id(schemaId)}>;
-    export const ${id(schemaId)}Encoded = S.encodedSchema(${id(schemaId)});
-    export type ${id(schemaId)}Encoded = S.Schema.Encoded<typeof ${id(schemaId)}>;
+    export const ${id(schemaId)}Encoded = S.toEncoded(${id(schemaId)});
+    export type ${id(schemaId)}Encoded = S.Codec.Encoded<typeof ${id(schemaId)}>;
   `;
 };
