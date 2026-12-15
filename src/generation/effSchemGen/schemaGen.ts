@@ -379,7 +379,9 @@ export const generateForSchema = (ctx: Context, schema: OpenApiSchema): GenResul
           };
         }
         
-        // Effect Schema does not support generic intersections, so non-union `allOf` schemas must be objects.
+        // `allOf` supports any type, but Effect Schema does not currently support generic intersections. Thus,
+        // currently we only support `allOf` if it consists only of object schemas.
+        // Idea: merge `allOf` schema first, e.g. using https://github.com/mokkabonna/json-schema-merge-allof
         const areAllObjects: boolean = schema.allOf.every((schema) => {
           if ('$ref' in schema) {
             return isObjectSchema(ctx.schemas, schema.$ref);
