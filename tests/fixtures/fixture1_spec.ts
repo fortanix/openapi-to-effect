@@ -57,7 +57,13 @@ export default {
       return null;
     },
     generateStringType(schema: OpenAPIV3.NonArraySchemaObject): null | GenResult {
-      if (schema.pattern === '^[^\\n]*[^\\s\\n][^\\n]*$' && schema.maxLength === 4096) { // Roche names
+      if (schema.format === 'uuid') {
+        return {
+          ...GenResultUtil.initGenResult(),
+          code: `Uuid`,
+          refs: GenResultUtil.combineRefs(['./util/Uuid.ts']),
+        };
+      } else if (schema.pattern === '^[^\\n]*[^\\s\\n][^\\n]*$' && schema.maxLength === 4096) { // Roche names
         // Clear the fields we're handling as part of this hook
         delete schema.maxLength; // FIXME: do this without mutation
         return {
@@ -82,6 +88,19 @@ export default {
     },
   },
   runtime: {
+    './util/Uuid.ts': {
+      definitions: [
+        {
+          action: 'custom-code',
+          schemaId: 'Uuid',
+          code: dedent`
+            export const Uuid = S.String.check(S.isUUID());
+            export type Uuid = typeof Uuid.Type;
+            export type UuidEncoded = S.Codec.Encoded<typeof Uuid>;
+          `,
+        },
+      ],
+    },
     /*
     './util/RocheOption.ts': {
       definitions: [
@@ -244,15 +263,15 @@ export default {
           typeDeclarationEncoded: dedent`
             {
               quorum?: undefined | null | S.Codec.Encoded<typeof Quorum>,
-              user?: undefined | null | string,
-              app?: undefined | null | string,
+              user?: undefined | null | UuidEncoded,
+              app?: undefined | null | UuidEncoded,
             }
           `,
           typeDeclaration: dedent`
             {
               quorum?: undefined | null | typeof Quorum.Type,
-              user?: undefined | null | string,
-              app?: undefined | null | string,
+              user?: undefined | null | Uuid,
+              app?: undefined | null | Uuid,
             }
           `,
         },
