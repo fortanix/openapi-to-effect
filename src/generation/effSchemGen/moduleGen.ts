@@ -39,7 +39,7 @@ export const generateModule = (schemaId: string, schema: OpenApiSchema): string 
       return 0;
     });
   return dedent`
-    import { pipe, Option, Effect, Schema as S } from 'effect';
+    import { pipe, Effect, Schema as S } from 'effect';
     
     ${refsSorted.map(ref => {
       const refId = schemaIdForRef(ref);
