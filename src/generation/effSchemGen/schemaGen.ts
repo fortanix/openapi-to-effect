@@ -391,7 +391,10 @@ export const generateForSchema = (ctx: Context, schema: OpenApiSchema): GenResul
         });
 
         if (!areAllObjects) {
-          throw new Error('allOf currently only supports object schemas or unions of object schemas');
+          // throw new Error(dedent`
+          //   Found \`allOf\` with a non-object schema. Currently only object schemas or unions of object schemas are
+          //   supported.
+          // `);
         }
         
         const schemas: Array<OpenApiSchema> = schema.allOf
