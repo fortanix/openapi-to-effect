@@ -57,7 +57,13 @@ export default {
       return null;
     },
     generateStringType(schema: OpenAPIV3.NonArraySchemaObject): null | GenResult {
-      if (schema.pattern === '^[^\\n]*[^\\s\\n][^\\n]*$' && schema.maxLength === 4096) { // Roche names
+      if (schema.format === 'uuid') {
+        return {
+          ...GenResultUtil.initGenResult(),
+          code: `Uuid`,
+          refs: GenResultUtil.combineRefs(['./util/Uuid.ts']),
+        };
+      } else if (schema.pattern === '^[^\\n]*[^\\s\\n][^\\n]*$' && schema.maxLength === 4096) { // Roche names
         // Clear the fields we're handling as part of this hook
         delete schema.maxLength; // FIXME: do this without mutation
         return {
@@ -82,6 +88,19 @@ export default {
     },
   },
   runtime: {
+    './util/Uuid.ts': {
+      definitions: [
+        {
+          action: 'custom-code',
+          schemaId: 'Uuid',
+          code: dedent`
+            export const Uuid = S.String.check(S.isUUID());
+            export type Uuid = typeof Uuid.Type;
+            export type UuidEncoded = S.Codec.Encoded<typeof Uuid>;
+          `,
+        },
+      ],
+    },
     /*
     './util/RocheOption.ts': {
       definitions: [
@@ -127,13 +146,13 @@ export default {
           code: dedent`
             export const RocheUInt32 = pipe(
               S.Number,
-              S.int(),
-              S.greaterThanOrEqualTo(0),
-              S.lessThanOrEqualTo(4294967295),
+              S.check(S.isInt()),
+              S.check(S.isGreaterThanOrEqualTo(0)),
+              S.check(S.isLessThanOrEqualTo(4294967295)),
             );
-            export const RocheUInt32Encoded = S.encodedSchema(RocheUInt32);
+            export const RocheUInt32Encoded = S.toEncoded(RocheUInt32);
             export type RocheUInt32 = typeof RocheUInt32.Type;
-            export type RocheUInt32Encoded = typeof RocheUInt32.Encoded;
+            export type RocheUInt32Encoded = S.Codec.Encoded<typeof RocheUInt32>;
           `,
         },
       ],
@@ -146,12 +165,12 @@ export default {
           code: dedent`
             export const RocheName = pipe(
               S.String,
-              S.pattern(new RegExp('^[^\\\\n]*[^\\\\s\\\\n][^\\\\n]*$')),
-              S.maxLength(4096),
+              S.check(S.isPattern(new RegExp('^[^\\\\n]*[^\\\\s\\\\n][^\\\\n]*$'))),
+              S.check(S.isMaxLength(4096)),
             );
-            export const RocheNameEncoded = S.encodedSchema(RocheName);
+            export const RocheNameEncoded = S.toEncoded(RocheName);
             export type RocheName = typeof RocheName.Type;
-            export type RocheNameEncoded = typeof RocheName.Encoded;
+            export type RocheNameEncoded = S.Codec.Encoded<typeof RocheName>;
           `,
         },
       ],
@@ -164,14 +183,14 @@ export default {
           code: dedent`
             // FIXME: better refs/runtime system
             //import { IsoBasicDateTime } from '../../../common/codecs/IsoBasicDateTime.ts'; // <runtime>
-            const IsoBasicDateTime = S.Date;
+            const IsoBasicDateTime = S.DateFromString;
             
             // Roche will return all date-time values as an ISO 8601 "basic format" string, in UTC timezone. This basic
             // format is not supported by the native JS \`Date\` ISO parsing, so we need to transform it.
             export const RocheDate = IsoBasicDateTime;
-            export const RocheDateEncoded = S.encodedSchema(RocheDate);
+            export const RocheDateEncoded = S.toEncoded(RocheDate);
             export type RocheDate = typeof RocheDate.Type;
-            export type RocheDateEncoded = typeof RocheDate.Encoded;
+            export type RocheDateEncoded = S.Codec.Encoded<typeof RocheDate>;
           `,
         },
       ],
@@ -185,8 +204,8 @@ export default {
           action: 'generate-schema',
           schemaId: 'BatchRequest',
           typeDeclarationEncoded: dedent`(
-            | { readonly Batch: typeof BatchRequestList.Encoded }
-            | { readonly SingleItem: typeof BatchRequestItem.Encoded }
+            | { readonly Batch: S.Codec.Encoded<typeof BatchRequestList> }
+            | { readonly SingleItem: S.Codec.Encoded<typeof BatchRequestItem> }
           )`,
           typeDeclaration: dedent`(
             | { readonly Batch: typeof BatchRequestList.Type }
@@ -203,8 +222,8 @@ export default {
     //       schemaId: 'BatchResponse',
     //       typeDeclarationEncoded: dedent`
     //         (
-    //           | { readonly Batch: typeof BatchResponseList.Encoded }
-    //           | { readonly SingleItem: typeof BatchResponseObject.Encoded }
+    //           | { readonly Batch: S.Codec.Encoded<typeof BatchResponseList> }
+    //           | { readonly SingleItem: S.Codec.Encoded<typeof BatchResponseObject> }
     //         )
     //       `,
     //       typeDeclaration: dedent`
@@ -223,7 +242,7 @@ export default {
           schemaId: 'BatchResponseList',
           typeDeclarationEncoded: dedent`
             {
-              items: readonly (typeof BatchResponse.Encoded)[],
+              items: readonly S.Codec.Encoded<typeof BatchResponse>[],
             }
           `,
           typeDeclaration: dedent`
@@ -243,16 +262,16 @@ export default {
           schemaId: 'QuorumPolicy',
           typeDeclarationEncoded: dedent`
             {
-              quorum?: undefined | null | typeof Quorum.Encoded,
-              user?: undefined | null | typeof S.UUID.Encoded,
-              app?: undefined | null | typeof S.UUID.Encoded,
+              quorum?: undefined | null | S.Codec.Encoded<typeof Quorum>,
+              user?: undefined | null | UuidEncoded,
+              app?: undefined | null | UuidEncoded,
             }
           `,
           typeDeclaration: dedent`
             {
               quorum?: undefined | null | typeof Quorum.Type,
-              user?: undefined | null | typeof S.UUID.Type,
-              app?: undefined | null | typeof S.UUID.Type,
+              user?: undefined | null | Uuid,
+              app?: undefined | null | Uuid,
             }
           `,
         },
@@ -267,7 +286,7 @@ export default {
           schemaId: 'FpeConstraintsApplicability',
           typeDeclarationEncoded: dedent`
             (
-              | typeof All.Encoded
+              | S.Codec.Encoded<typeof All>
               // Note: this will not work if we use \`Record<>\` syntax, has to use mapped type syntax directly
               // https://stackoverflow.com/questions/42352858/type-alias-circularly-references-itself
               | { readonly [key: string]: _FpeConstraintsApplicabilityEncoded }
@@ -296,8 +315,8 @@ export default {
           action: 'generate-schema',
           schemaId: 'FpeDataPart',
           typeDeclarationEncoded: dedent`
-            | typeof FpeEncryptedPart.Encoded
-            | typeof FpeDataPartLiteral.Encoded
+            | S.Codec.Encoded<typeof FpeEncryptedPart>
+            | S.Codec.Encoded<typeof FpeDataPartLiteral>
             | _FpeCompoundPartEncoded
           `,
           typeDeclaration: dedent`
@@ -333,12 +352,12 @@ export default {
           schemaId: 'FpeCompoundPartOr',
           typeDeclarationEncoded: dedent`
             {
-              readonly or: readonly typeof FpeDataPart.Encoded[],
-              readonly constraints?: undefined | null | typeof FpeConstraints.Encoded,
+              readonly or: readonly S.Codec.Encoded<typeof FpeDataPart>[],
+              readonly constraints?: undefined | null | S.Codec.Encoded<typeof FpeConstraints>,
               readonly preserve?: undefined | null | boolean,
               readonly mask?: undefined | null | boolean,
-              readonly min_length?: undefined | null | typeof RocheUInt32.Encoded,
-              readonly max_length?: undefined | null | typeof RocheUInt32.Encoded,
+              readonly min_length?: undefined | null | S.Codec.Encoded<typeof RocheUInt32>,
+              readonly max_length?: undefined | null | S.Codec.Encoded<typeof RocheUInt32>,
             }
           `,
           typeDeclaration: dedent`
@@ -361,12 +380,12 @@ export default {
           schemaId: 'FpeCompoundPartConcat',
           typeDeclarationEncoded: dedent`
             {
-              readonly concat: readonly typeof FpeDataPart.Encoded[],
-              readonly constraints?: undefined | null | typeof FpeConstraints.Encoded,
+              readonly concat: readonly S.Codec.Encoded<typeof FpeDataPart>[],
+              readonly constraints?: undefined | null | S.Codec.Encoded<typeof FpeConstraints>,
               readonly preserve?: undefined | null | boolean,
               readonly mask?: undefined | null | boolean,
-              readonly min_length?: undefined | null | typeof RocheUInt32.Encoded,
-              readonly max_length?: undefined | null | typeof RocheUInt32.Encoded,
+              readonly min_length?: undefined | null | S.Codec.Encoded<typeof RocheUInt32>,
+              readonly max_length?: undefined | null | S.Codec.Encoded<typeof RocheUInt32>,
             }
           `,
           typeDeclaration: dedent`
@@ -389,14 +408,14 @@ export default {
           schemaId: 'FpeCompoundPartMultiple',
           typeDeclarationEncoded: dedent`
             {
-              readonly multiple: typeof FpeDataPart.Encoded,
+              readonly multiple: S.Codec.Encoded<typeof FpeDataPart>,
               readonly min_repetitions?: undefined | null | number,
               readonly max_repetitions?: undefined | null | number,
-              readonly constraints?: undefined | null | typeof FpeConstraints.Encoded,
+              readonly constraints?: undefined | null | S.Codec.Encoded<typeof FpeConstraints>,
               readonly preserve?: undefined | null | boolean,
               readonly mask?: undefined | null | boolean,
-              readonly min_length?: undefined | null | typeof RocheUInt32.Encoded,
-              readonly max_length?: undefined | null | typeof RocheUInt32.Encoded,
+              readonly min_length?: undefined | null | S.Codec.Encoded<typeof RocheUInt32>,
+              readonly max_length?: undefined | null | S.Codec.Encoded<typeof RocheUInt32>,
             }
           `,
           typeDeclaration: dedent`
